@@ -4,9 +4,12 @@ import {
   CHAR_ACCEPT,
   checkAttempt,
   normalizeForAsr,
+  RELAXED_WPM_MAX,
+  RELAXED_WPM_MIN,
   similarity,
   summarizeVerification,
   WORD_ACCEPT,
+  wordMismatches,
   wordSequenceRatio
 } from '../../src/core/tts/verify'
 
@@ -34,6 +37,19 @@ describe('normalizeForAsr', () => {
 
   it('strips delivery tags before comparing', () => {
     expect(normalizeForAsr('[hook]Kalau kaca dikut!')).toBe('kalau kaca dikut')
+  })
+
+  it('normalizes English percentages, thousands commas, and number words when language is en', () => {
+    expect(normalizeForAsr('Only 60% survived, carrying 6,000 tons.', 'en')).toBe(
+      'only 60 percent survived carrying 6000 tons'
+    )
+    expect(normalizeForAsr('Sixty percent survived, carrying six thousand tons.', 'en')).toBe(
+      '60 percent survived carrying 6000 tons'
+    )
+    expect(normalizeForAsr('More than six hundred and twenty five ships', 'en')).toBe('more than 625 ships')
+    expect(normalizeForAsr('Six hundred and ships', 'en')).toBe('600 and ships')
+    expect(wordSequenceRatio('In 1511, 600 tons arrived.', 'in fifteen eleven six hundred tons arrived', 'en')).toBe(1)
+    expect(wordMismatches('In 1511, 600 tons arrived.', 'in fifteen eleven six hundred tons arrived', 'en')).toEqual([])
   })
 })
 
@@ -155,6 +171,30 @@ describe('checkAttempt', () => {
       asr: asr('Matikan radio.', [['Matikan', 0, 0.4], ['radio', 0.4, 0.9]], 0.9) })
     expect(result.endTruncated).toBe(true)
     expect(result.passed).toBe(false)
+  })
+
+  it('supports relaxed 80–170 WPM bounds for deliberate documentary delivery', () => {
+    const line = 'Not by war, but by shifting currents and rising sands.'
+    const tokens = line.split(' ').map<[string, number, number]>((word, i) => [word, 0.1 + i * 0.6, 0.1 + i * 0.6 + 0.5])
+    // 10 words in 6.8s ≈ 88 wpm: fails default 130±25%, passes 80–170 wpm.
+    const strict = checkAttempt({ expected: line, seed: 0, asr: asr(line, tokens, 6.8), language: 'en' })
+    expect(strict.durationOk).toBe(false)
+    expect(strict.passed).toBe(false)
+
+    const relaxed = checkAttempt({
+      expected: line, seed: 0, asr: asr(line, tokens, 6.8), language: 'en',
+      minWpm: RELAXED_WPM_MIN, maxWpm: RELAXED_WPM_MAX
+    })
+    expect(relaxed.durationOk).toBe(true)
+    expect(relaxed.passed).toBe(true)
+
+    // Still rejects runaway slow (<80 wpm) or fast (>170 wpm).
+    const tooSlow = checkAttempt({
+      expected: line, seed: 0, asr: asr(line, tokens, 10), language: 'en',
+      minWpm: RELAXED_WPM_MIN, maxWpm: RELAXED_WPM_MAX
+    })
+    expect(tooSlow.durationOk).toBe(false)
+    expect(tooSlow.reasons.join(' ')).toContain('80–170 wpm')
   })
 })
 

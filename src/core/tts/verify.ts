@@ -14,6 +14,9 @@ export const WORD_FLOOR = 0.75
 export const SIMILARITY_FLOOR = 0.88
 /** A chunk faster/slower than ±25% of target WPM is a misgeneration. */
 export const WPM_TOLERANCE = 0.25
+/** Relaxed WPM window for deliberate documentary delivery ([twist] / gemini-cloud). */
+export const RELAXED_WPM_MIN = 80
+export const RELAXED_WPM_MAX = 170
 /** Onsets closer than this to t=0 are reported (whisper-base floors word
  * starts at 0.0, so this is a warning, never a rejection). */
 export const LEAD_CLIP_MS = 25
@@ -69,13 +72,93 @@ function numberizeTokens(tokens: string[]): string[] {
   return out
 }
 
-export function normalizeForAsr(text: string): string {
-  const raw = stripDeliveryTags(text)
-    .toLowerCase()
-    .replace(/%/g, ' persen ')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim()
-  return numberizeTokens(raw.split(' ').filter(Boolean)).join(' ')
+const EN_SMALL: Record<string, number> = {
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
+  ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
+  seventeen: 17, eighteen: 18, nineteen: 19
+}
+
+const EN_TENS: Record<string, number> = {
+  twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90
+}
+
+function parseEnUnder100(tokens: string[], start: number): { value: number; next: number } | undefined {
+  const token = tokens[start]
+  if (!token) return undefined
+  const tens = EN_TENS[token]
+  if (tens !== undefined) {
+    const unit = tokens[start + 1] ? EN_SMALL[tokens[start + 1]!] : undefined
+    if (unit !== undefined && unit > 0 && unit < 10) return { value: tens + unit, next: start + 2 }
+    return { value: tens, next: start + 1 }
+  }
+  const small = EN_SMALL[token]
+  if (small !== undefined) return { value: small, next: start + 1 }
+  return undefined
+}
+
+function parseEnUnder1000(tokens: string[], start: number): { value: number; next: number } | undefined {
+  const head = parseEnUnder100(tokens, start)
+  if (!head) return undefined
+  if (head.value > 0 && head.value < 10 && tokens[head.next] === 'hundred') {
+    let cursor = head.next + 1
+    const afterAnd = tokens[cursor] === 'and' ? parseEnUnder100(tokens, cursor + 1) : undefined
+    if (afterAnd && afterAnd.value > 0) return { value: head.value * 100 + afterAnd.value, next: afterAnd.next }
+    const rem = parseEnUnder100(tokens, cursor)
+    if (rem && rem.value > 0) return { value: head.value * 100 + rem.value, next: rem.next }
+    return { value: head.value * 100, next: cursor }
+  }
+  return head
+}
+
+/** "six hundred" → ["600"]; "twenty five" → ["25"]; "fifteen eleven" → ["15", "11"]. */
+function numberizeEnglishTokens(tokens: string[]): string[] {
+  const out: string[] = []
+  let i = 0
+  while (i < tokens.length) {
+    const token = tokens[i]!
+    if (/^\d+$/.test(token)) {
+      out.push(token)
+      i += 1
+      continue
+    }
+    const group = parseEnUnder1000(tokens, i)
+    if (!group) {
+      out.push(token)
+      i += 1
+      continue
+    }
+    if (group.value > 0 && tokens[group.next] === 'thousand') {
+      const cursor = group.next + 1
+      const afterAnd = tokens[cursor] === 'and' ? parseEnUnder1000(tokens, cursor + 1) : undefined
+      if (afterAnd && afterAnd.value > 0) {
+        out.push(String(group.value * 1000 + afterAnd.value))
+        i = afterAnd.next
+        continue
+      }
+      const rem = parseEnUnder1000(tokens, cursor)
+      if (rem && rem.value > 0) {
+        out.push(String(group.value * 1000 + rem.value))
+        i = rem.next
+        continue
+      }
+      out.push(String(group.value * 1000))
+      i = cursor
+      continue
+    }
+    out.push(String(group.value))
+    i = group.next
+  }
+  return out
+}
+
+export function normalizeForAsr(text: string, language = 'id'): string {
+  const isEnglish = language === 'en'
+  const cleaned = stripDeliveryTags(text).toLowerCase()
+  const prepared = isEnglish
+    ? cleaned.replace(/(?<=\d),(?=\d{3}\b)/g, '').replace(/%/g, ' percent ')
+    : cleaned.replace(/%/g, ' persen ')
+  const tokens = prepared.replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean)
+  return (isEnglish ? numberizeEnglishTokens(tokens) : numberizeTokens(tokens)).join(' ')
 }
 
 /** Longest-common-subsequence length between two token sequences. */
@@ -116,9 +199,9 @@ function mergeSplits(tokens: string[], other: ReadonlySet<string>): string[] {
 }
 
 /** Word-sequence ratio (2·LCS / total tokens): 1 = exact, no damage. */
-export function wordSequenceRatio(expected: string, heard: string): number {
-  let a = normalizeForAsr(expected).split(' ').filter(Boolean)
-  let b = normalizeForAsr(heard).split(' ').filter(Boolean)
+export function wordSequenceRatio(expected: string, heard: string, language = 'id'): number {
+  let a = normalizeForAsr(expected, language).split(' ').filter(Boolean)
+  let b = normalizeForAsr(heard, language).split(' ').filter(Boolean)
   if (a.length === 0 && b.length === 0) return 1
   if (a.length === 0 || b.length === 0) return 0
   a = mergeSplits(a, new Set(b))
@@ -168,9 +251,9 @@ export interface ChunkAttempt {
 }
 
 /** Minimum-edit word alignment, used to report every insertion, deletion and substitution. */
-export function wordMismatches(expected: string, heard: string): ChunkAttempt['mismatches'] {
-  let a = normalizeForAsr(expected).split(' ').filter(Boolean)
-  let b = normalizeForAsr(heard).split(' ').filter(Boolean)
+export function wordMismatches(expected: string, heard: string, language = 'id'): ChunkAttempt['mismatches'] {
+  let a = normalizeForAsr(expected, language).split(' ').filter(Boolean)
+  let b = normalizeForAsr(heard, language).split(' ').filter(Boolean)
   a = mergeSplits(a, new Set(b))
   b = mergeSplits(b, new Set(a))
   const dp = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0))
@@ -203,8 +286,8 @@ export interface ChunkVerification {
   status: 'verified' | 'failed'
 }
 
-function stuttered(transcript: string): boolean {
-  const tokens = normalizeForAsr(transcript).split(' ').filter(Boolean)
+function stuttered(transcript: string, language = 'id'): boolean {
+  const tokens = normalizeForAsr(transcript, language).split(' ').filter(Boolean)
   const head = tokens.slice(0, 3)
   for (let i = 1; i < head.length; i += 1) {
     if (head[i] === head[i - 1]) return true
@@ -220,25 +303,31 @@ export function checkAttempt(input: {
   seed: number
   asr: AsrResult
   baseWpm?: number
+  minWpm?: number
+  maxWpm?: number
+  language?: string
 }): ChunkAttempt {
+  const language = input.language ?? 'id'
   const baseWpm = input.baseWpm ?? BASE_WPM
-  const target = normalizeForAsr(input.expected)
-  const heard = normalizeForAsr(input.asr.transcript)
-  const wordRatio = wordSequenceRatio(target, heard)
+  const target = normalizeForAsr(input.expected, language)
+  const heard = normalizeForAsr(input.asr.transcript, language)
+  const wordRatio = wordSequenceRatio(target, heard, language)
   const ratio = similarity(target, heard)
   const wordCount = Math.max(1, target.split(' ').filter(Boolean).length)
   const durationSec = Math.max(0.001, input.asr.durationSec)
   const wpm = (wordCount / durationSec) * 60
   const expectedWpm = baseWpm
-  const durationOk =
-    wpm >= expectedWpm * (1 - WPM_TOLERANCE) && wpm <= expectedWpm * (1 + WPM_TOLERANCE)
+  const customRange = input.minWpm !== undefined || input.maxWpm !== undefined
+  const minWpm = input.minWpm ?? expectedWpm * (1 - WPM_TOLERANCE)
+  const maxWpm = input.maxWpm ?? expectedWpm * (1 + WPM_TOLERANCE)
+  const durationOk = wpm >= minWpm && wpm <= maxWpm
   const firstWord = input.asr.words[0]
   const leadClip = firstWord !== undefined && firstWord.start * 1000 < LEAD_CLIP_MS
-  const stutter = stuttered(input.asr.transcript) && !stuttered(input.expected)
-  const mismatches = wordMismatches(input.expected, input.asr.transcript)
+  const stutter = stuttered(input.asr.transcript, language) && !stuttered(input.expected, language)
+  const mismatches = wordMismatches(input.expected, input.asr.transcript, language)
   const lastWord = input.asr.words[input.asr.words.length - 1]
   const expectedLast = target.split(' ').filter(Boolean).at(-1)
-  const heardLast = normalizeForAsr(input.asr.words.map((word) => word.word).join(' ')).split(' ').filter(Boolean).at(-1)
+  const heardLast = normalizeForAsr(input.asr.words.map((word) => word.word).join(' '), language).split(' ').filter(Boolean).at(-1)
   const endTruncated = !lastWord || !expectedLast || heardLast !== expectedLast ||
     lastWord.end >= input.asr.durationSec - 0.01 || lastWord.end <= lastWord.start
 
@@ -248,8 +337,13 @@ export function checkAttempt(input: {
   if (endTruncated) reasons.push('last word missing, truncated, or has invalid timestamps')
   if (ratio < CHAR_ACCEPT)
     reasons.push(`char similarity ${ratio.toFixed(2)} < ${CHAR_ACCEPT}`)
-  if (!durationOk)
-    reasons.push(`${wpm.toFixed(0)} wpm outside ${expectedWpm}±${WPM_TOLERANCE * 100}%`)
+  if (!durationOk) {
+    reasons.push(
+      customRange
+        ? `${wpm.toFixed(0)} wpm outside ${Math.round(minWpm)}–${Math.round(maxWpm)} wpm`
+        : `${wpm.toFixed(0)} wpm outside ${expectedWpm}±${WPM_TOLERANCE * 100}%`
+    )
+  }
   if (stutter) reasons.push('leading stutter detected')
 
   const warnings: string[] = []

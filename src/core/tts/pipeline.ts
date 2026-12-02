@@ -6,7 +6,7 @@ import { parseNarrationScript, type NarrationChunk } from './chunks'
 import { DEFAULT_DELIVERY, DELIVERY_TAGS, findVoicePreset, type DeliveryTag } from '../../shared/tts/voices'
 import { findVoicePreset as findEdgeVoicePreset } from '../../shared/tts/legacy-edge-voices'
 import { geminiVoiceLanguage } from '../../shared/tts/gemini'
-import { checkAttempt, summarizeVerification, wordMismatches, type ChunkVerification } from './verify'
+import { checkAttempt, RELAXED_WPM_MAX, RELAXED_WPM_MIN, summarizeVerification, wordMismatches, type ChunkVerification } from './verify'
 import {
   gapMsAfter,
   measureAudioMetrics,
@@ -48,6 +48,8 @@ export interface NarrationPipelineInput {
   pythonPath?: string
   /** Run the broadcast mastering chain (default true). */
   master?: boolean
+  /** Maximum synthesis attempts per chunk (1–3, default 3). */
+  maxAttempts?: number
   signal?: AbortSignal
   onProgress?: (info: { phase: string; chunk?: number; totalChunks?: number }) => void
 }
@@ -158,6 +160,10 @@ export async function runNarrationPipeline(input: NarrationPipelineInput): Promi
   const provider = input.provider ?? createVoxProvider({ workerPath: path.join(path.dirname(input.asrWorkerPath), 'voxcpm_worker.py') })
   if (provider.id === 'voxcpm' && !findVoicePreset(input.voiceId)) throw new Error(`Unknown voice: ${input.voiceId}`)
   if (provider.id === 'edge' && !findEdgeVoicePreset(input.voiceId)) throw new Error(`Unknown Edge voice: ${input.voiceId}`)
+  const maxAttempts = input.maxAttempts ?? RETRY_ATTEMPTS
+  if (!Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > RETRY_ATTEMPTS) {
+    throw new Error(`maxAttempts must be an integer between 1 and ${RETRY_ATTEMPTS}`)
+  }
   const master = input.master !== false
   const { chunks, sfx } = parseNarrationScript(input.script)
   if (chunks.length === 0) throw new Error('The script contains no narration text')
@@ -186,7 +192,10 @@ export async function runNarrationPipeline(input: NarrationPipelineInput): Promi
 
       const attempts: ReturnType<typeof checkAttempt>[] = []
       const attemptData: Array<{ wav: string; asr: AsrResult }> = []
-      for (let attempt = 0; attempt < RETRY_ATTEMPTS; attempt += 1) {
+      const wpmBounds = provider.id === 'gemini-cloud' || chunk.tag === 'twist'
+        ? { minWpm: RELAXED_WPM_MIN, maxWpm: RELAXED_WPM_MAX }
+        : {}
+      for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
         input.signal?.throwIfAborted()
         const wav = path.join(workDir, `c${i}-a${attempt}.wav`)
         await provider.synthesizeChunk(
@@ -220,8 +229,8 @@ export async function runNarrationPipeline(input: NarrationPipelineInput): Promi
           language: asrLanguage,
           signal: input.signal
         })
-        const rawCheck = checkAttempt({ expected: chunk.text, seed: attempt, asr })
-        const finalCheck = checkAttempt({ expected: chunk.text, seed: attempt, asr: finalAsr })
+        const rawCheck = checkAttempt({ expected: chunk.text, seed: attempt, asr, language: asrLanguage, ...wpmBounds })
+        const finalCheck = checkAttempt({ expected: chunk.text, seed: attempt, asr: finalAsr, language: asrLanguage, ...wpmBounds })
         finalCheck.rawTranscript = rawCheck.transcript
         finalCheck.rawMismatches = rawCheck.mismatches
         finalCheck.rawEndTruncated = rawCheck.endTruncated
@@ -306,7 +315,7 @@ export async function runNarrationPipeline(input: NarrationPipelineInput): Promi
       language: asrLanguage,
       signal: input.signal
     }) : undefined
-    const mismatches = finalAsr ? wordMismatches(chunks.map((chunk) => chunk.text).join(' '), finalAsr.transcript) : undefined
+    const mismatches = finalAsr ? wordMismatches(chunks.map((chunk) => chunk.text).join(' '), finalAsr.transcript, asrLanguage) : undefined
     const finalAlignment = finalAsr && mismatches ? {
       transcript: finalAsr.transcript, mismatches, passed: mismatches.length === 0 && finalAsr.words.length > 0
     } : undefined

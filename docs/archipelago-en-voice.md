@@ -27,4 +27,6 @@ Use the same Google Cloud project, billing and Application Default Credentials s
 pnpm cli tts --provider gemini-cloud --voice archipelago-en --text-file path/to/script.txt --output path/to/narration.mp3
 ```
 
+For long-form episodes with proper nouns or historical names, pass `--max-retries 1` to cap synthesis to one attempt per chunk instead of retrying up to three times on Whisper spelling mismatches.
+
 Generation sends the script to Google and can incur charges. The output includes an MP3, a verification report, and English word-aligned timestamps; local preview does not call the API. Keep credentials out of Git and this document.
