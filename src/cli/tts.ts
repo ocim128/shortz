@@ -22,6 +22,9 @@ import {
   ARUNIKA_VOICE,
   ARUNIKA_VOICE_ALIAS,
   ARUNIKA_VOICE_ID,
+  ARUNIKA_V2_VOICE,
+  ARUNIKA_V2_VOICE_ALIAS,
+  ARUNIKA_V2_VOICE_ID,
   INVESTIGATOR_VOICE,
   INVESTIGATOR_VOICE_ID
 } from '../shared/tts/gemini'
@@ -94,6 +97,7 @@ export async function runTtsCommand(args: string[]): Promise<number> {
           console.log(`${ARCHIPELAGO_VOICE_ALIAS}\t${ARCHIPELAGO_VOICE.name}\t${ARCHIPELAGO_VOICE.description} (${ARCHIPELAGO_VOICE_ID})`)
           console.log(`${ARCHIPELAGO_EN_VOICE_ALIAS}\t${ARCHIPELAGO_EN_VOICE.name}\t${ARCHIPELAGO_EN_VOICE.description} (${ARCHIPELAGO_EN_VOICE_ID})`)
           console.log(`${ARUNIKA_VOICE_ALIAS}\t${ARUNIKA_VOICE.name}\t${ARUNIKA_VOICE.description} (${ARUNIKA_VOICE_ID})`)
+          console.log(`${ARUNIKA_V2_VOICE_ALIAS}\t${ARUNIKA_V2_VOICE.name}\t${ARUNIKA_V2_VOICE.description} (${ARUNIKA_V2_VOICE_ID})`)
         }
         for (const voice of GEMINI_TTS_VOICES) console.log(voice)
         return 0
@@ -124,7 +128,9 @@ export async function runTtsCommand(args: string[]): Promise<number> {
           ? ARCHIPELAGO_EN_VOICE_ID
           : requestedVoice === ARUNIKA_VOICE_ALIAS
             ? ARUNIKA_VOICE_ID
-            : requestedVoice
+            : requestedVoice === ARUNIKA_V2_VOICE_ALIAS
+              ? ARUNIKA_V2_VOICE_ID
+              : requestedVoice
       : requestedVoice
     if (values.provider === 'cloud' && (!process.env.ELEVENLABS_API_KEY || !voiceId)) {
       throw new Error('Cloud TTS requires ELEVENLABS_API_KEY and a voice ID (--voice or ELEVENLABS_VOICE_ID)')

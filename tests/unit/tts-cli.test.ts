@@ -51,7 +51,7 @@ describe('tts provider voice selection', () => {
     expect(lines.slice(1)).toEqual(['Charon', 'Fenrir', 'Orus', 'Algenib'])
   })
 
-  it('lists Archipelago, Archipelago (EN), and Arunika for Google Cloud without changing the Investigator default', async () => {
+  it('lists Archipelago, Archipelago (EN), Arunika, and Arunika v2 for Google Cloud without changing the Investigator default', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
     expect(await runTtsCommand(['--provider', 'gemini-cloud', '--list-voices'])).toBe(0)
     const lines = log.mock.calls.map(([line]) => String(line))
@@ -59,6 +59,7 @@ describe('tts provider voice selection', () => {
     expect(lines.some((line) => line.startsWith('archipelago\tArchipelago\t'))).toBe(true)
     expect(lines.some((line) => line.startsWith('archipelago-en\tArchipelago (EN)\t'))).toBe(true)
     expect(lines.some((line) => line.startsWith('arunika\tArunika\t'))).toBe(true)
+    expect(lines.some((line) => line.startsWith('arunika-v2\tArunika v2\t'))).toBe(true)
   })
 
   it('rejects an invalid project key index before generation', async () => {

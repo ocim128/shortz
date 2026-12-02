@@ -6,6 +6,7 @@ import type { DeliveryTagId } from '../../shared/tts/voices'
 import {
   ARCHIPELAGO_EN_VOICE_ID,
   ARCHIPELAGO_VOICE_ID,
+  ARUNIKA_V2_VOICE_ID,
   ARUNIKA_VOICE_ID,
   DEFAULT_GEMINI_TTS_VOICE,
   GEMINI_TTS_VOICES,
@@ -44,6 +45,12 @@ export const ARUNIKA_DELIVERY_STYLES: Record<DeliveryTagId, string> = {
   hook: 'Sharp, clear, confident Indonesian intellectual video-essayist with crisp articulation, engaging conversational energy, and firm opening presence',
   tactical: 'Clear, crisp, grounded Indonesian intellectual essayist and video-blogger, authoritative yet conversational with steady confident pacing, sharp rhetorical pauses, and clean pronunciation',
   twist: 'Poised, incisive, warm yet firm Indonesian video-essay conclusion with deliberate rhetorical weight and reflective clarity, speaking cleanly at normal volume without whispering'
+}
+
+export const ARUNIKA_V2_DELIVERY_STYLES: Record<DeliveryTagId, string> = {
+  hook: 'Warm, gentle, softly smiling Indonesian female storyteller with an audible happy glow at the opening, shifting smoothly into playful, empathetic curiosity with natural conversational Indonesian intonation and lively melody — never stiff or newsreader-like.',
+  tactical: 'Gentle, warm, clear and calmly reassuring Indonesian female essayist explaining thoughtfully with a friendly conversational lilt, clean unhurried pronunciation of Islamic terms, and quiet confidence — kind, approachable, never rigid or lecturing.',
+  twist: 'Soft, serene, deeply warm and gently smiling Indonesian female reflection with unhurried heartfelt pacing, comforting intimacy, and an uplifting hopeful glow — clear and soothing without whispering.'
 }
 
 /** Google may supply retry advice in a header or google.rpc.RetryInfo. */
@@ -88,9 +95,11 @@ export function createGeminiTtsProvider(options: { model?: string; apiKey?: stri
         ? ARCHIPELAGO_EN_DELIVERY_STYLES
         : voice === ARCHIPELAGO_VOICE_ID
           ? ARCHIPELAGO_DELIVERY_STYLES
-          : voice === ARUNIKA_VOICE_ID
-            ? ARUNIKA_DELIVERY_STYLES
-            : GEMINI_DELIVERY_STYLES
+          : voice === ARUNIKA_V2_VOICE_ID
+            ? ARUNIKA_V2_DELIVERY_STYLES
+            : voice === ARUNIKA_VOICE_ID
+              ? ARUNIKA_DELIVERY_STYLES
+              : GEMINI_DELIVERY_STYLES
       const style = styles[tag]
       const { languageCode } = geminiVoiceLanguage(voice)
       const cacheKey = createHash('sha256').update(JSON.stringify([
