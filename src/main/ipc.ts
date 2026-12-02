@@ -84,6 +84,8 @@ import {
   ARCHIPELAGO_EN_VOICE_ID,
   ARCHIPELAGO_VOICE,
   ARCHIPELAGO_VOICE_ID,
+  ARUNIKA_VOICE,
+  ARUNIKA_VOICE_ID,
   INVESTIGATOR_VOICE,
   INVESTIGATOR_VOICE_ID
 } from '../shared/tts/gemini'
@@ -314,7 +316,7 @@ export function registerIpcHandlers(): void {
         if (typeof req.text !== 'string' || !req.text.trim() || req.text.trim().length > TTS_MAX_TEXT_LENGTH) {
           throw new Error(`Speech text must contain 1–${TTS_MAX_TEXT_LENGTH} characters`)
         }
-        const cloudVoice = [INVESTIGATOR_VOICE, ARCHIPELAGO_VOICE, ARCHIPELAGO_EN_VOICE].find((voice) => voice.id === req.voiceId)
+        const cloudVoice = [INVESTIGATOR_VOICE, ARCHIPELAGO_VOICE, ARCHIPELAGO_EN_VOICE, ARUNIKA_VOICE].find((voice) => voice.id === req.voiceId)
         const preset = cloudVoice ? undefined : findVoicePreset(req.voiceId)
         if (!cloudVoice && !preset) throw new Error(`Unknown voice: ${req.voiceId}`)
         const [settings, binaries] = await Promise.all([currentSettings(), resolveBinariesWithSettings()])
@@ -371,7 +373,8 @@ export function registerIpcHandlers(): void {
     const cloudPreviews: Record<string, { name: string; file: string }> = {
       [INVESTIGATOR_VOICE_ID]: { name: 'Investigator', file: 'investigator-preview.mp3' },
       [ARCHIPELAGO_VOICE_ID]: { name: 'Archipelago', file: 'archipelago-preview.mp3' },
-      [ARCHIPELAGO_EN_VOICE_ID]: { name: 'Archipelago (EN)', file: 'archipelago-en-preview.mp3' }
+      [ARCHIPELAGO_EN_VOICE_ID]: { name: 'Archipelago (EN)', file: 'archipelago-en-preview.mp3' },
+      [ARUNIKA_VOICE_ID]: { name: 'Arunika', file: 'arunika-preview.mp3' }
     }
     const cloudPreview = cloudPreviews[voiceId]
     if (cloudPreview) {

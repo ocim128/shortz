@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runNarrationPipeline } from '../../src/core/tts/pipeline'
 import { createVoxProvider, type TtsProvider, type TtsProviderChunkRequest, type TtsProviderContext } from '../../src/core/tts/provider'
 import { createGeminiTtsProvider } from '../../src/core/tts/gemini-tts'
-import { ARCHIPELAGO_EN_VOICE_ID, ARCHIPELAGO_VOICE_ID } from '../../src/shared/tts/gemini'
+import { ARCHIPELAGO_EN_VOICE_ID, ARCHIPELAGO_VOICE_ID, ARUNIKA_VOICE_ID } from '../../src/shared/tts/gemini'
 import { stopAsrWorker } from '../../src/core/tts/asr'
 import { stopVoxWorker } from '../../src/core/tts/voxcpm'
 import { resolveFfmpegBinariesCached } from '../../src/core/ffmpeg/resolve-bin'
@@ -530,7 +530,8 @@ describe('narration pipeline', () => {
 
   it.each([
     { voiceId: ARCHIPELAGO_EN_VOICE_ID, expectedLanguage: 'en', script: '[hook]The sea remembers.' },
-    { voiceId: ARCHIPELAGO_VOICE_ID, expectedLanguage: 'id', script: '[hook]Hujan turun.' }
+    { voiceId: ARCHIPELAGO_VOICE_ID, expectedLanguage: 'id', script: '[hook]Hujan turun.' },
+    { voiceId: ARUNIKA_VOICE_ID, expectedLanguage: 'id', script: '[hook]Subuh tiba.' }
   ])('passes ASR language "$expectedLanguage" for $voiceId across chunk and final alignment', async ({ voiceId, expectedLanguage, script }) => {
     const dir = await makeScratchDir(`narration-asr-lang-${expectedLanguage}`)
     try {
@@ -567,6 +568,93 @@ describe('narration pipeline', () => {
         const requests = (await readFile(asrLog, 'utf8')).trim().split('\n').map((l) => JSON.parse(l) as { language?: string })
         expect(requests.length).toBeGreaterThanOrEqual(3)
         expect(requests.every((r) => r.language === expectedLanguage)).toBe(true)
+      } finally { await result.cleanup() }
+    } finally { await removeScratchDir(dir) }
+  }, 60_000)
+
+  it('respects maxAttempts=1 without burning extra synthesis retries on QA mismatch', async () => {
+    const dir = await makeScratchDir('narration-max-attempts')
+    try {
+      const { ffmpegPath } = await resolveFfmpegBinariesCached()
+      const asrWorker = path.join(dir, 'asr.cjs')
+      await writeFile(asrWorker, `
+        require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+          const r = JSON.parse(line);
+          process.stdout.write(JSON.stringify({
+            id: r.id, ok: true, transcript: 'Patty Unus sailed.',
+            words: [{ word: 'Patty', start: 0.1, end: 0.4 }, { word: 'Unus', start: 0.4, end: 0.8 }, { word: 'sailed.', start: 0.8, end: 1.2 }],
+            durationSec: 1.5
+          }) + '\\n');
+        });`)
+      let synthCalls = 0
+      const provider: TtsProvider = {
+        id: 'gemini-cloud',
+        model: 'gemini-3.8-flash-tts',
+        stop() {},
+        async synthesizeChunk(request) {
+          synthCalls += 1
+          await writeFile(request.outputWav, silentWav(1.5))
+        }
+      }
+      const result = await runNarrationPipeline({
+        script: '[tactical]Pati Unus sailed.',
+        voiceId: ARCHIPELAGO_EN_VOICE_ID,
+        outputMp3: path.join(dir, 'out.mp3'),
+        ffmpegPath,
+        provider,
+        asrWorkerPath: asrWorker,
+        asrPythonPath: process.execPath,
+        maxAttempts: 1,
+        master: false
+      })
+      try {
+        expect(synthCalls).toBe(1)
+        expect(result.passed).toBe(false)
+        const report = JSON.parse(await readFile(result.report, 'utf8')) as {
+          chunks: Array<{ retries: number; attempts: unknown[] }>
+        }
+        expect(report.chunks[0]!.retries).toBe(0)
+        expect(report.chunks[0]!.attempts).toHaveLength(1)
+      } finally { await result.cleanup() }
+    } finally { await removeScratchDir(dir) }
+  }, 60_000)
+
+  it('passes deliberate English gemini-cloud twist pacing (88 wpm) with spoken English numbers', async () => {
+    const dir = await makeScratchDir('narration-en-relaxed-wpm')
+    try {
+      const { ffmpegPath } = await resolveFfmpegBinariesCached()
+      const asrWorker = path.join(dir, 'asr.cjs')
+      await writeFile(asrWorker, `
+        require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+          const r = JSON.parse(line);
+          const text = 'In fifteen eleven, six hundred tons vanished, nearly sixty percent gone.';
+          const tokens = text.split(/\\s+/);
+          const words = tokens.map((word, i) => ({ word, start: 0.1 + i * 0.52, end: 0.1 + i * 0.52 + 0.45 }));
+          process.stdout.write(JSON.stringify({ id: r.id, ok: true, transcript: text, words, durationSec: 6.1 }) + '\\n');
+        });`)
+      let synthCalls = 0
+      const provider: TtsProvider = {
+        id: 'gemini-cloud',
+        model: 'gemini-3.8-flash-tts',
+        stop() {},
+        async synthesizeChunk(request) {
+          synthCalls += 1
+          await writeFile(request.outputWav, silentWav(6.1))
+        }
+      }
+      const result = await runNarrationPipeline({
+        script: '[twist]In 1511, 600 tons vanished, nearly 60% gone.',
+        voiceId: ARCHIPELAGO_EN_VOICE_ID,
+        outputMp3: path.join(dir, 'out.mp3'),
+        ffmpegPath,
+        provider,
+        asrWorkerPath: asrWorker,
+        asrPythonPath: process.execPath,
+        master: false
+      })
+      try {
+        expect(synthCalls).toBe(1)
+        expect(result.passed).toBe(true)
       } finally { await result.cleanup() }
     } finally { await removeScratchDir(dir) }
   }, 60_000)

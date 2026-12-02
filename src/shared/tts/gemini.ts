@@ -4,6 +4,8 @@ export const ARCHIPELAGO_VOICE_ID = 'voice_6eca01c6-096f-4dcc-844b-bf11ebd10b55'
 export const ARCHIPELAGO_VOICE_ALIAS = 'archipelago'
 export const ARCHIPELAGO_EN_VOICE_ID = 'voice_22553e13-388a-44ac-94a4-306a4833db3a'
 export const ARCHIPELAGO_EN_VOICE_ALIAS = 'archipelago-en'
+export const ARUNIKA_VOICE_ID = 'voice_bee55d99-b2e0-4f08-8c72-449d27b53991'
+export const ARUNIKA_VOICE_ALIAS = 'arunika'
 export const DEFAULT_GEMINI_TTS_VOICE = 'voice_486ejtx78ywn'
 export const GEMINI_TTS_VOICES = ['Charon', 'Fenrir', 'Orus', 'Algenib'] as const
 
@@ -29,6 +31,14 @@ export const ARCHIPELAGO_EN_VOICE = {
   description: 'Custom English documentary narrator with a warm archival baritone and expressive dynamics · Gemini 3.8 Cloud',
   languageCode: 'en-US',
   asrLanguage: 'en'
+} as const
+
+export const ARUNIKA_VOICE = {
+  id: ARUNIKA_VOICE_ID,
+  name: 'Arunika',
+  description: 'Custom Indonesian female video-essayist with a sharp, calm, contemplative voice · Gemini 3.8 Cloud',
+  languageCode: 'id-ID',
+  asrLanguage: 'id'
 } as const
 
 export function geminiVoiceLanguage(voiceId: string): { languageCode: string; asrLanguage: string } {

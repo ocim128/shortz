@@ -42,7 +42,7 @@ export const S = {
 
   // Speech (text-to-speech)
   ttsIntro:
-    'Turn text into a narrated MP3. Investigator and Archipelago voices use Gemini online; other voices use the local speech runtime.',
+    'Turn text into a narrated MP3. Investigator, Archipelago, and Arunika voices use Gemini online; other voices use the local speech runtime.',
   ttsTextLabel: 'Text',
   ttsTextPlaceholder: 'Write the narration here…',
   ttsVoiceLabel: 'Voice',

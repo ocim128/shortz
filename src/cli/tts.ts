@@ -19,6 +19,9 @@ import {
   ARCHIPELAGO_VOICE,
   ARCHIPELAGO_VOICE_ALIAS,
   ARCHIPELAGO_VOICE_ID,
+  ARUNIKA_VOICE,
+  ARUNIKA_VOICE_ALIAS,
+  ARUNIKA_VOICE_ID,
   INVESTIGATOR_VOICE,
   INVESTIGATOR_VOICE_ID
 } from '../shared/tts/gemini'
@@ -45,6 +48,7 @@ Options:
       --model <id>     Gemini TTS model (default: gemini-3.8-flash-tts)
       --gemini-key-index <n>  Use a specific configured Gemini key (1-based)
       --asr-model <s>  Whisper verifier size (default: small)
+      --max-retries <1-3>  Max synthesis attempts per chunk (default: 3)
       --list-voices    Show available voice IDs
   -h, --help          Show this help
 
@@ -66,6 +70,7 @@ export async function runTtsCommand(args: string[]): Promise<number> {
         model: { type: 'string' },
         'gemini-key-index': { type: 'string' },
         'asr-model': { type: 'string', default: 'small' },
+        'max-retries': { type: 'string' },
         'list-voices': { type: 'boolean' },
         help: { type: 'boolean', short: 'h' }
       }
@@ -88,6 +93,7 @@ export async function runTtsCommand(args: string[]): Promise<number> {
         if (values.provider === 'gemini-cloud') {
           console.log(`${ARCHIPELAGO_VOICE_ALIAS}\t${ARCHIPELAGO_VOICE.name}\t${ARCHIPELAGO_VOICE.description} (${ARCHIPELAGO_VOICE_ID})`)
           console.log(`${ARCHIPELAGO_EN_VOICE_ALIAS}\t${ARCHIPELAGO_EN_VOICE.name}\t${ARCHIPELAGO_EN_VOICE.description} (${ARCHIPELAGO_EN_VOICE_ID})`)
+          console.log(`${ARUNIKA_VOICE_ALIAS}\t${ARUNIKA_VOICE.name}\t${ARUNIKA_VOICE.description} (${ARUNIKA_VOICE_ID})`)
         }
         for (const voice of GEMINI_TTS_VOICES) console.log(voice)
         return 0
@@ -116,7 +122,9 @@ export async function runTtsCommand(args: string[]): Promise<number> {
         ? ARCHIPELAGO_VOICE_ID
         : requestedVoice === ARCHIPELAGO_EN_VOICE_ALIAS
           ? ARCHIPELAGO_EN_VOICE_ID
-          : requestedVoice
+          : requestedVoice === ARUNIKA_VOICE_ALIAS
+            ? ARUNIKA_VOICE_ID
+            : requestedVoice
       : requestedVoice
     if (values.provider === 'cloud' && (!process.env.ELEVENLABS_API_KEY || !voiceId)) {
       throw new Error('Cloud TTS requires ELEVENLABS_API_KEY and a voice ID (--voice or ELEVENLABS_VOICE_ID)')
@@ -135,6 +143,13 @@ export async function runTtsCommand(args: string[]): Promise<number> {
     if (values.provider !== 'cloud' && values.provider !== 'gemini-tts' && values.provider !== 'gemini-cloud' && !(values.provider === 'edge' ? findEdgeVoicePreset(voiceId) : findVoicePreset(voiceId))) {
       throw new Error(`Unknown voice: ${voiceId}. Use --list-voices to see the presets.`)
     }
+    let maxAttempts: number | undefined
+    if (values['max-retries'] !== undefined) {
+      if (!/^[1-3]$/.test(values['max-retries'])) {
+        throw new Error('--max-retries must be an integer between 1 and 3')
+      }
+      maxAttempts = Number(values['max-retries'])
+    }
     const text = (textFile === undefined
       ? values.text ?? ''
       : stripBom(await fs.readFile(textFile, 'utf8'))
@@ -152,7 +167,8 @@ export async function runTtsCommand(args: string[]): Promise<number> {
       values['asr-model'],
       values.model,
       selectedGeminiKeys,
-      values.provider === 'gemini-cloud' ? await resolveGoogleCloudProject() : undefined
+      values.provider === 'gemini-cloud' ? await resolveGoogleCloudProject() : undefined,
+      maxAttempts
     )
   } catch (error) {
     console.error(`[tts] ${error instanceof Error ? error.message : String(error)}`)
@@ -169,7 +185,8 @@ async function generateNarration(
   asrModel: string,
   model?: string,
   geminiApiKeys?: string[],
-  googleCloudProject?: string
+  googleCloudProject?: string,
+  maxAttempts?: number
 ): Promise<number> {
   const destination = await fs.lstat(output).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error
@@ -203,6 +220,7 @@ async function generateNarration(
       provider,
       asrWorkerPath: path.join(resources, 'asr_worker.py'),
       asrModel,
+      ...(maxAttempts !== undefined ? { maxAttempts } : {}),
       referenceCacheDir: path.join(dataDir, 'cache', 'tts-voxcpm-references'),
       master,
       signal: controller.signal,

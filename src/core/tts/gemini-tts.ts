@@ -6,6 +6,7 @@ import type { DeliveryTagId } from '../../shared/tts/voices'
 import {
   ARCHIPELAGO_EN_VOICE_ID,
   ARCHIPELAGO_VOICE_ID,
+  ARUNIKA_VOICE_ID,
   DEFAULT_GEMINI_TTS_VOICE,
   GEMINI_TTS_VOICES,
   geminiVoiceLanguage
@@ -37,6 +38,12 @@ export const ARCHIPELAGO_EN_DELIVERY_STYLES: Record<DeliveryTagId, string> = {
   hook: 'Intriguing, composed, quietly urgent English documentary narrator with natural pitch dynamics and curiosity',
   tactical: 'Clear, grounded, engaging English historical-geological documentary narrator with expressive cadence and natural phrasing',
   twist: 'Measured, hushed, reflective English documentary reveal with emotional weight, deliberate pacing, and wonder'
+}
+
+export const ARUNIKA_DELIVERY_STYLES: Record<DeliveryTagId, string> = {
+  hook: 'Sharp, clear, confident Indonesian intellectual video-essayist with crisp articulation, engaging conversational energy, and firm opening presence',
+  tactical: 'Clear, crisp, grounded Indonesian intellectual essayist and video-blogger, authoritative yet conversational with steady confident pacing, sharp rhetorical pauses, and clean pronunciation',
+  twist: 'Poised, incisive, warm yet firm Indonesian video-essay conclusion with deliberate rhetorical weight and reflective clarity, speaking cleanly at normal volume without whispering'
 }
 
 /** Google may supply retry advice in a header or google.rpc.RetryInfo. */
@@ -81,7 +88,9 @@ export function createGeminiTtsProvider(options: { model?: string; apiKey?: stri
         ? ARCHIPELAGO_EN_DELIVERY_STYLES
         : voice === ARCHIPELAGO_VOICE_ID
           ? ARCHIPELAGO_DELIVERY_STYLES
-          : GEMINI_DELIVERY_STYLES
+          : voice === ARUNIKA_VOICE_ID
+            ? ARUNIKA_DELIVERY_STYLES
+            : GEMINI_DELIVERY_STYLES
       const style = styles[tag]
       const { languageCode } = geminiVoiceLanguage(voice)
       const cacheKey = createHash('sha256').update(JSON.stringify([
