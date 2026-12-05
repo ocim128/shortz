@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runNarrationPipeline } from '../../src/core/tts/pipeline'
 import { createVoxProvider, type TtsProvider, type TtsProviderChunkRequest, type TtsProviderContext } from '../../src/core/tts/provider'
 import { createGeminiTtsProvider } from '../../src/core/tts/gemini-tts'
-import { ARCHIPELAGO_EN_VOICE_ID, ARCHIPELAGO_VOICE_ID, ARUNIKA_V2_VOICE_ID, ARUNIKA_VOICE_ID } from '../../src/shared/tts/gemini'
+import { ARCHIPELAGO_EN_VOICE_ID, ARCHIPELAGO_VOICE_ID, ARUNIKA_V2_VOICE_ID, ARUNIKA_VOICE_ID, YUMNA_VOICE_ID } from '../../src/shared/tts/gemini'
 import { stopAsrWorker } from '../../src/core/tts/asr'
 import { stopVoxWorker } from '../../src/core/tts/voxcpm'
 import { resolveFfmpegBinariesCached } from '../../src/core/ffmpeg/resolve-bin'
@@ -532,7 +532,8 @@ describe('narration pipeline', () => {
     { voiceId: ARCHIPELAGO_EN_VOICE_ID, expectedLanguage: 'en', script: '[hook]The sea remembers.' },
     { voiceId: ARCHIPELAGO_VOICE_ID, expectedLanguage: 'id', script: '[hook]Hujan turun.' },
     { voiceId: ARUNIKA_VOICE_ID, expectedLanguage: 'id', script: '[hook]Subuh tiba.' },
-    { voiceId: ARUNIKA_V2_VOICE_ID, expectedLanguage: 'id', script: '[hook]Fajar hangat.' }
+    { voiceId: ARUNIKA_V2_VOICE_ID, expectedLanguage: 'id', script: '[hook]Fajar hangat.' },
+    { voiceId: YUMNA_VOICE_ID, expectedLanguage: 'id', script: '[hook]Seriusan nih?' }
   ])('passes ASR language "$expectedLanguage" for $voiceId across chunk and final alignment', async ({ voiceId, expectedLanguage, script }) => {
     const dir = await makeScratchDir(`narration-asr-lang-${expectedLanguage}`)
     try {

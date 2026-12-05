@@ -8,6 +8,8 @@ export const ARUNIKA_VOICE_ID = 'voice_bee55d99-b2e0-4f08-8c72-449d27b53991'
 export const ARUNIKA_VOICE_ALIAS = 'arunika'
 export const ARUNIKA_V2_VOICE_ID = 'voice_3702f51a-5ac8-487d-bc11-4e4d4b896032'
 export const ARUNIKA_V2_VOICE_ALIAS = 'arunika-v2'
+export const YUMNA_VOICE_ID = 'voice_29144ee6-642e-45b7-8065-ea9abc570e6e'
+export const YUMNA_VOICE_ALIAS = 'yumna'
 export const DEFAULT_GEMINI_TTS_VOICE = 'voice_486ejtx78ywn'
 export const GEMINI_TTS_VOICES = ['Charon', 'Fenrir', 'Orus', 'Algenib'] as const
 
@@ -47,6 +49,14 @@ export const ARUNIKA_V2_VOICE = {
   id: ARUNIKA_V2_VOICE_ID,
   name: 'Arunika v2',
   description: 'Custom Indonesian female storyteller with a gentle, warm, expressive smiling voice · Gemini 3.8 Cloud',
+  languageCode: 'id-ID',
+  asrLanguage: 'id'
+} as const
+
+export const YUMNA_VOICE = {
+  id: YUMNA_VOICE_ID,
+  name: 'Arunika Yumna',
+  description: 'Custom 19yo Indonesian urban young woman with a relaxed, naturally innocent and warm conversational voice · Gemini 3.8 Cloud',
   languageCode: 'id-ID',
   asrLanguage: 'id'
 } as const

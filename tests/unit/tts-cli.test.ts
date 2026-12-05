@@ -60,6 +60,7 @@ describe('tts provider voice selection', () => {
     expect(lines.some((line) => line.startsWith('archipelago-en\tArchipelago (EN)\t'))).toBe(true)
     expect(lines.some((line) => line.startsWith('arunika\tArunika\t'))).toBe(true)
     expect(lines.some((line) => line.startsWith('arunika-v2\tArunika v2\t'))).toBe(true)
+    expect(lines.some((line) => line.startsWith('yumna\tArunika Yumna\t'))).toBe(true)
   })
 
   it('rejects an invalid project key index before generation', async () => {

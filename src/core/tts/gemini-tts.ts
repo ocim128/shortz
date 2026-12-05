@@ -8,6 +8,7 @@ import {
   ARCHIPELAGO_VOICE_ID,
   ARUNIKA_V2_VOICE_ID,
   ARUNIKA_VOICE_ID,
+  YUMNA_VOICE_ID,
   DEFAULT_GEMINI_TTS_VOICE,
   GEMINI_TTS_VOICES,
   geminiVoiceLanguage
@@ -51,6 +52,12 @@ export const ARUNIKA_V2_DELIVERY_STYLES: Record<DeliveryTagId, string> = {
   hook: 'Warm, gentle, softly smiling Indonesian female storyteller with an audible happy glow at the opening, shifting smoothly into playful, empathetic curiosity with natural conversational Indonesian intonation and lively melody — never stiff or newsreader-like.',
   tactical: 'Gentle, warm, clear and calmly reassuring Indonesian female essayist explaining thoughtfully with a friendly conversational lilt, clean unhurried pronunciation of Islamic terms, and quiet confidence — kind, approachable, never rigid or lecturing.',
   twist: 'Soft, serene, deeply warm and gently smiling Indonesian female reflection with unhurried heartfelt pacing, comforting intimacy, and an uplifting hopeful glow — clear and soothing without whispering.'
+}
+
+export const YUMNA_DELIVERY_STYLES: Record<DeliveryTagId, string> = {
+  hook: 'Relaxed, genuinely curious, slightly innocent 18-19yo Indonesian urban young woman asking a candid question casually like chatting with a close friend—unhurried natural everyday intonation, warm clean timbre, never stiff, dramatic, or anime-cutesy.',
+  tactical: 'Laid-back, sincerely puzzled and gently thoughtful 18-19yo Indonesian urban young woman thinking out loud in an honest, unpolished everyday conversational tone—soft natural pacing with genuine innocent curiosity, never newsreader-like or preachy.',
+  twist: 'Casual, candid, softly amused and warm 18-19yo Indonesian urban young woman sharing an honest realization with a gentle smile in her voice—unhurried, sincere, close-mic clarity with zero preachiness.'
 }
 
 /** Google may supply retry advice in a header or google.rpc.RetryInfo. */
@@ -97,9 +104,11 @@ export function createGeminiTtsProvider(options: { model?: string; apiKey?: stri
           ? ARCHIPELAGO_DELIVERY_STYLES
           : voice === ARUNIKA_V2_VOICE_ID
             ? ARUNIKA_V2_DELIVERY_STYLES
-            : voice === ARUNIKA_VOICE_ID
-              ? ARUNIKA_DELIVERY_STYLES
-              : GEMINI_DELIVERY_STYLES
+            : voice === YUMNA_VOICE_ID
+              ? YUMNA_DELIVERY_STYLES
+              : voice === ARUNIKA_VOICE_ID
+                ? ARUNIKA_DELIVERY_STYLES
+                : GEMINI_DELIVERY_STYLES
       const style = styles[tag]
       const { languageCode } = geminiVoiceLanguage(voice)
       const cacheKey = createHash('sha256').update(JSON.stringify([
