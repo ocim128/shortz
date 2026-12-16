@@ -18,6 +18,7 @@ import {
   type AudioMetrics,
 } from './postprocess'
 import { atomicWriteFile } from '../store/fs-utils'
+import { renderVoiceFx, type FxMeasurement, type FxPreset } from './voice-fx'
 import { createVoxProvider, type TtsProvider } from './provider'
 
 /**
@@ -48,6 +49,8 @@ export interface NarrationPipelineInput {
   pythonPath?: string
   /** Run the broadcast mastering chain (default true). */
   master?: boolean
+  fxPreset?: FxPreset
+  keepClean?: boolean
   /** Maximum synthesis attempts per chunk (1–3, default 3). */
   maxAttempts?: number
   signal?: AbortSignal
@@ -81,6 +84,7 @@ export interface NarrationReport {
   model: string
   master: boolean
   masterFilter: string | null
+  fx?: FxMeasurement
   asrModel: string
   generatedAt: string
   passed: boolean
@@ -131,6 +135,7 @@ export interface NarrationArtifacts {
    * publishes them (e.g. link into place) and must do so before the scratch
    * dir is needed again. The scratch dir is removed by stopNarrationPipeline. */
   mp3: string
+  cleanMp3?: string
   timestamps: string
   report: string
   passed: boolean
@@ -305,7 +310,6 @@ export async function runNarrationPipeline(input: NarrationPipelineInput): Promi
       ...(isGemini ? { profile: 'gemini-tts' as const } : {}),
       signal: input.signal
     })
-    const audioQuality = await measureAudioMetrics(input.ffmpegPath, stagedMp3, input.signal)
 
     // Re-align the completed Gemini MP3 so timestamps describe the final encode.
     const finalAsr = isGemini ? await transcribeChunk(stagedMp3, {
@@ -320,13 +324,22 @@ export async function runNarrationPipeline(input: NarrationPipelineInput): Promi
       transcript: finalAsr.transcript, mismatches, passed: mismatches.length === 0 && finalAsr.words.length > 0
     } : undefined
     const timestamps = buildTimestamps(input.voiceId, master, accepted, chunkStarts, chunkDurations, timeline, sfx, finalAsr)
-    const report = buildReport(input, provider, masterFilter, accepted, timeline, audioQuality, finalAlignment)
 
     const paths = artifactPaths(stagedMp3)
     await atomicWriteFile(paths.timestamps, `${JSON.stringify(timestamps, null, 2)}\n`)
+    // Keep the exact Whisper input intact. Only the delivery MP3 gets tone processing.
+    const mp3 = input.fxPreset ? stagedMp3 + '.fx.mp3' : stagedMp3
+    const [fx] = input.fxPreset ? await renderVoiceFx({
+      ffmpegPath: input.ffmpegPath, source: stagedMp3, signal: input.signal,
+      outputs: [{ preset: input.fxPreset, file: mp3 }]
+    }) : []
+    const audioQuality = await measureAudioMetrics(input.ffmpegPath, mp3, input.signal)
+    const report = buildReport(input, provider, masterFilter, accepted, timeline, audioQuality, finalAlignment)
+    if (fx) report.fx = fx
     await atomicWriteFile(paths.report, `${JSON.stringify(report, null, 2)}\n`)
     return {
-      mp3: stagedMp3,
+      mp3,
+      ...(fx && input.keepClean ? { cleanMp3: stagedMp3 } : {}),
       timestamps: paths.timestamps,
       report: paths.report,
       passed: report.passed,

@@ -353,7 +353,7 @@ describe('narration pipeline', () => {
     } finally { await removeScratchDir(dir) }
   }, 60_000)
 
-  it('preserves Gemini Cloud audio on both sides of underestimated ASR timestamps', async () => {
+  it.each([false, true])('preserves Gemini Cloud audio around ASR timestamps with FX=%s', async (withFx) => {
     const dir = await makeScratchDir('narration-gemini-cloud-edges')
     try {
       const { ffmpegPath } = await resolveFfmpegBinariesCached()
@@ -361,6 +361,7 @@ describe('narration pipeline', () => {
       await writeFile(asrWorker, `
         require('node:readline').createInterface({input: process.stdin}).on('line', line => {
           const r = JSON.parse(line);
+          if (r.wav.endsWith('.mp3')) require('node:fs').writeFileSync(r.wav + '.aligned', r.wav);
           process.stdout.write(JSON.stringify({id: r.id, ok: true, transcript: 'Asia',
             words: [{word: 'Asia', start: 0.3, end: 0.7}], durationSec: 1}) + '\\n');
         });`)
@@ -371,9 +372,20 @@ describe('narration pipeline', () => {
         await writeFile(request.outputWav, wav)
       } }
       const result = await runNarrationPipeline({ script: 'Asia.', voiceId: 'Charon',
+        ...(withFx ? { fxPreset: 'stage-intimate' as const, keepClean: true } : {}),
         outputMp3: path.join(dir, 'out.mp3'), ffmpegPath, provider,
         asrWorkerPath: asrWorker, asrPythonPath: process.execPath, master: false })
       try {
+        if (withFx) {
+          expect(await readFile(result.cleanMp3 + '.aligned', 'utf8')).toBe(result.cleanMp3)
+          expect(result.mp3).not.toBe(result.cleanMp3)
+          const report = JSON.parse(await readFile(result.report, 'utf8'))
+          expect(report.fx.preset).toBe('stage-intimate')
+          expect(report.fx.truePeakDbtp).toBeLessThanOrEqual(-1.5)
+          expect(Math.abs(report.audioQuality.integratedLufs + 14)).toBeLessThanOrEqual(0.5)
+          const times = JSON.parse(await readFile(result.timestamps, 'utf8'))
+          expect(times.words[0]).toMatchObject({ start: 0.3, end: 0.7 })
+        }
         const conditioned = path.join(path.dirname(result.mp3), 'p0-a0.wav')
         expect(await conditionedWavDuration(conditioned)).toBeCloseTo(1.04, 3)
         const pcm = execFileSync(ffmpegPath, ['-v', 'error', '-i', conditioned, '-f', 's16le', '-acodec', 'pcm_s16le', '-'])

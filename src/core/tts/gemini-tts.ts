@@ -9,6 +9,8 @@ import {
   ARUNIKA_V2_VOICE_ID,
   ARUNIKA_VOICE_ID,
   YUMNA_VOICE_ID,
+  YUMNA_V2_VOICE_ID,
+  YUMNA_V1_VOICE_ID,
   DEFAULT_GEMINI_TTS_VOICE,
   GEMINI_TTS_VOICES,
   geminiVoiceLanguage
@@ -55,6 +57,18 @@ export const ARUNIKA_V2_DELIVERY_STYLES: Record<DeliveryTagId, string> = {
 }
 
 export const YUMNA_DELIVERY_STYLES: Record<DeliveryTagId, string> = {
+  hook: 'confident, candid, slightly cheeky, natural conversational Indonesian, downward sentence endings',
+  tactical: 'matter-of-fact, understated dry humor, composed conviction, natural real-life conversation',
+  twist: 'quietly thoughtful, composed, sincere understated realization, grounded humility'
+}
+
+export const YUMNA_V2_DELIVERY_STYLES: Record<DeliveryTagId, string> = {
+  hook: 'playfully over-confident, naive, upbeat',
+  tactical: 'earnestly convinced, innocent, casual',
+  twist: 'suddenly surprised, sheepishly amused, candid'
+}
+
+export const YUMNA_V1_DELIVERY_STYLES: Record<DeliveryTagId, string> = {
   hook: 'Relaxed, genuinely curious, slightly innocent 18-19yo Indonesian urban young woman asking a candid question casually like chatting with a close friend—unhurried natural everyday intonation, warm clean timbre, never stiff, dramatic, or anime-cutesy.',
   tactical: 'Laid-back, sincerely puzzled and gently thoughtful 18-19yo Indonesian urban young woman thinking out loud in an honest, unpolished everyday conversational tone—soft natural pacing with genuine innocent curiosity, never newsreader-like or preachy.',
   twist: 'Casual, candid, softly amused and warm 18-19yo Indonesian urban young woman sharing an honest realization with a gentle smile in her voice—unhurried, sincere, close-mic clarity with zero preachiness.'
@@ -106,9 +120,13 @@ export function createGeminiTtsProvider(options: { model?: string; apiKey?: stri
             ? ARUNIKA_V2_DELIVERY_STYLES
             : voice === YUMNA_VOICE_ID
               ? YUMNA_DELIVERY_STYLES
-              : voice === ARUNIKA_VOICE_ID
-                ? ARUNIKA_DELIVERY_STYLES
-                : GEMINI_DELIVERY_STYLES
+              : voice === YUMNA_V2_VOICE_ID
+                ? YUMNA_V2_DELIVERY_STYLES
+                : voice === YUMNA_V1_VOICE_ID
+                  ? YUMNA_V1_DELIVERY_STYLES
+                  : voice === ARUNIKA_VOICE_ID
+                    ? ARUNIKA_DELIVERY_STYLES
+                    : GEMINI_DELIVERY_STYLES
       const style = styles[tag]
       const { languageCode } = geminiVoiceLanguage(voice)
       const cacheKey = createHash('sha256').update(JSON.stringify([

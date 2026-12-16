@@ -10,7 +10,9 @@ export async function publishNarrationArtifacts(artifacts: NarrationArtifacts, o
   const published: string[] = []
   let publishedAll = false
   try {
-    for (const [staged, final] of [[artifacts.mp3, output], [artifacts.timestamps, timestamps], [artifacts.report, report]] as const) {
+    const files: [string, string][] = [[artifacts.mp3, output], [artifacts.timestamps, timestamps], [artifacts.report, report]]
+    if (artifacts.cleanMp3) files.push([artifacts.cleanMp3, `${stem}-clean.mp3`])
+    for (const [staged, final] of files) {
       await fs.link(staged, final)
       published.push(final)
     }

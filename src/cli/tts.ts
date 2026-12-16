@@ -8,6 +8,7 @@ import { stopAsrWorker } from '../core/tts/asr'
 import { createProvider, PROVIDER_IDS } from '../core/tts/provider'
 import { runNarrationPipeline, type NarrationArtifacts } from '../core/tts/pipeline'
 import { publishNarrationArtifacts } from '../core/tts/publish'
+import { fxPresets, parseFxPreset, type FxPreset } from '../core/tts/voice-fx'
 import { DEFAULT_VOICE_ID, findVoicePreset, TTS_MAX_TEXT_LENGTH, VOICE_PRESETS } from '../shared/tts/voices'
 import { DEFAULT_VOICE_ID as EDGE_DEFAULT_VOICE_ID, findVoicePreset as findEdgeVoicePreset, VOICE_PRESETS as EDGE_VOICE_PRESETS } from '../shared/tts/legacy-edge-voices'
 import { DEFAULT_GEMINI_TTS_VOICE, GEMINI_TTS_VOICES, isGeminiCustomVoice } from '../core/tts/gemini-tts'
@@ -28,6 +29,12 @@ import {
   YUMNA_VOICE,
   YUMNA_VOICE_ALIAS,
   YUMNA_VOICE_ID,
+  YUMNA_V2_VOICE,
+  YUMNA_V2_VOICE_ALIAS,
+  YUMNA_V2_VOICE_ID,
+  YUMNA_V1_VOICE,
+  YUMNA_V1_VOICE_ALIAS,
+  YUMNA_V1_VOICE_ID,
   INVESTIGATOR_VOICE,
   INVESTIGATOR_VOICE_ID
 } from '../shared/tts/gemini'
@@ -50,6 +57,8 @@ Options:
       --text-file      Read the script from a UTF-8 file
       --text           Supply the script directly
       --no-master      Skip the broadcast mastering chain (default: on)
+      --fx-preset <id> Apply after alignment: ${fxPresets.join(', ')}
+      --keep-clean     Also publish <stem>-clean.mp3 with --fx-preset
       --provider <id>  Speech engine: ${PROVIDER_IDS.join(' | ')} (default: gemini-cloud)
       --model <id>     Gemini TTS model (default: gemini-3.8-flash-tts)
       --gemini-key-index <n>  Use a specific configured Gemini key (1-based)
@@ -72,6 +81,8 @@ export async function runTtsCommand(args: string[]): Promise<number> {
         output: { type: 'string', short: 'o' },
         voice: { type: 'string' },
         'no-master': { type: 'boolean' },
+        'fx-preset': { type: 'string' },
+        'keep-clean': { type: 'boolean' },
         provider: { type: 'string', default: providerDefault },
         model: { type: 'string' },
         'gemini-key-index': { type: 'string' },
@@ -102,6 +113,8 @@ export async function runTtsCommand(args: string[]): Promise<number> {
           console.log(`${ARUNIKA_VOICE_ALIAS}\t${ARUNIKA_VOICE.name}\t${ARUNIKA_VOICE.description} (${ARUNIKA_VOICE_ID})`)
           console.log(`${ARUNIKA_V2_VOICE_ALIAS}\t${ARUNIKA_V2_VOICE.name}\t${ARUNIKA_V2_VOICE.description} (${ARUNIKA_V2_VOICE_ID})`)
           console.log(`${YUMNA_VOICE_ALIAS}\t${YUMNA_VOICE.name}\t${YUMNA_VOICE.description} (${YUMNA_VOICE_ID})`)
+          console.log(`${YUMNA_V2_VOICE_ALIAS}\t${YUMNA_V2_VOICE.name}\t${YUMNA_V2_VOICE.description} (${YUMNA_V2_VOICE_ID})`)
+          console.log(`${YUMNA_V1_VOICE_ALIAS}\t${YUMNA_V1_VOICE.name}\t${YUMNA_V1_VOICE.description} (${YUMNA_V1_VOICE_ID})`)
         }
         for (const voice of GEMINI_TTS_VOICES) console.log(voice)
         return 0
@@ -112,6 +125,8 @@ export async function runTtsCommand(args: string[]): Promise<number> {
       return 0
     }
 
+    const fxPreset = values['fx-preset'] === undefined ? undefined : parseFxPreset(values['fx-preset'])
+    if (values['keep-clean'] && !fxPreset) throw new Error('--keep-clean requires --fx-preset')
     const textFile = values['text-file']
     if ((values.text === undefined) === (textFile === undefined)) {
       throw new Error('Supply exactly one of --text and --text-file')
@@ -136,7 +151,11 @@ export async function runTtsCommand(args: string[]): Promise<number> {
               ? ARUNIKA_V2_VOICE_ID
               : requestedVoice === YUMNA_VOICE_ALIAS
                 ? YUMNA_VOICE_ID
-                : requestedVoice
+                : requestedVoice === YUMNA_V2_VOICE_ALIAS
+                  ? YUMNA_V2_VOICE_ID
+                  : requestedVoice === YUMNA_V1_VOICE_ALIAS
+                    ? YUMNA_V1_VOICE_ID
+                    : requestedVoice
       : requestedVoice
     if (values.provider === 'cloud' && (!process.env.ELEVENLABS_API_KEY || !voiceId)) {
       throw new Error('Cloud TTS requires ELEVENLABS_API_KEY and a voice ID (--voice or ELEVENLABS_VOICE_ID)')
@@ -180,7 +199,9 @@ export async function runTtsCommand(args: string[]): Promise<number> {
       values.model,
       selectedGeminiKeys,
       values.provider === 'gemini-cloud' ? await resolveGoogleCloudProject() : undefined,
-      maxAttempts
+      maxAttempts,
+      fxPreset,
+      values['keep-clean']
     )
   } catch (error) {
     console.error(`[tts] ${error instanceof Error ? error.message : String(error)}`)
@@ -198,13 +219,17 @@ async function generateNarration(
   model?: string,
   geminiApiKeys?: string[],
   googleCloudProject?: string,
-  maxAttempts?: number
+  maxAttempts?: number,
+  fxPreset?: FxPreset,
+  keepClean?: boolean
 ): Promise<number> {
   const destination = await fs.lstat(output).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error
   })
   if (destination) throw new Error(`Output already exists: ${output}`)
-  for (const artifact of [`${stem(output)}-timestamps.json`, `${stem(output)}-report.json`]) {
+  const sidecars = [`${stem(output)}-timestamps.json`, `${stem(output)}-report.json`]
+  if (keepClean) sidecars.push(`${stem(output)}-clean.mp3`)
+  for (const artifact of sidecars) {
     const existing = await fs.lstat(artifact).catch(() => undefined)
     if (existing) throw new Error(`Output already exists: ${artifact}`)
   }
@@ -235,6 +260,7 @@ async function generateNarration(
       ...(maxAttempts !== undefined ? { maxAttempts } : {}),
       referenceCacheDir: path.join(dataDir, 'cache', 'tts-voxcpm-references'),
       master,
+      ...(fxPreset ? { fxPreset, keepClean } : {}),
       signal: controller.signal,
       onProgress: (info) => {
         if (info.phase === 'synthesizing' && info.chunk && info.totalChunks) {
@@ -262,6 +288,7 @@ async function generateNarration(
   const { timestamps: finalTimestamps, report: finalReport } = await publishNarrationArtifacts(artifacts, output)
 
   console.log(output)
+  if (artifacts.cleanMp3) console.log(`${stem(output)}-clean.mp3`)
   console.log(finalTimestamps)
   console.log(finalReport)
   const q = artifacts.audioQuality
