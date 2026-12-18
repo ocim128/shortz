@@ -56,8 +56,30 @@ pnpm cli tts --provider gemini-cloud --voice archipelago --text-file naskah.txt 
 
 Perintah TTS dapat menggunakan kredit. Tanpa `--fx-preset`, alur lama tetap berlaku. Dengan FX, Whisper dan penulisan timestamp selesai sebelum pengolahan karakter. `bab.mp3` berisi hasil akhir. Opsi `--keep-clean` menyimpan salinan sebelum FX di `bab-clean.mp3`, termasuk mastering awal bila aktif. `--no-master` hanya melewati mastering awal. Laporan mencatat preset dan pengukuran akhir di `fx`.
 
-## Format dan batasan
+## Format dan batasan FX suara
 
 - Keluaran CLI fx berupa MP3 stereo 48 kHz 192 kb/s. Radio, gramofon, dan interkom mempersempit bidang stereo. IR ruangan menggunakan pantulan kiri dan kanan berbeda, termasuk pada sumber mono. Sumber asli tidak ditimpa. Encoding MP3 bersifat lossy.
 - IR sintetis memakai seed tetap. Jalur pantulan dipotong di akhir audio agar durasi tetap. Gunakan versi FFmpeg yang sama untuk render berulang.
 - Target −14 LUFS dengan batas −1,5 dBTP. Koreksi gain memakai PCM float dan limiter dengan kompensasi latensi. Pemeriksaan akhir menolak hasil di luar toleransi atau dengan jumlah sampel berbeda dari PCM sumber 48 kHz. Pilih bagian berisi suara minimal 400 ms.
+
+## BGM nasheed
+
+Gunakan `--preset` pada CLI `fx`. Daftar musik terpisah dari `tts --fx-preset` dan enam preset `--audition-all`. Pilihan utama Arunika adalah `nasheed-shimmer-mercy`.
+
+```powershell
+pnpm cli fx nasheed52.mp3 --preset nasheed-shimmer-mercy --out mercy.mp3
+pnpm cli fx nasheed52.mp3 --preset nasheed-deep-awe --start 10 --duration 30 --intensity 0.8 --out awe.mp3
+pnpm cli fx nasheed52.mp3 --preset nasheed-ethereal-halo --loop-sec 600 --target-lufs=-18 --out halo.mp3
+```
+
+| Preset | Kecepatan | RT60 | Warna |
+| --- | ---: | ---: | --- |
+| `nasheed-shimmer-mercy` | 1,045× | 4,05 dtk | Oktaf atas pada pantulan dengan perubahan gain perlahan setiap 32 detik. |
+| `nasheed-deep-awe` | 0,84× | 4,65 dtk | Sub-oktaf lembut dan pantulan gelap. |
+| `nasheed-ethereal-halo` | 0,90× | 4,25 dtk | Pantulan lebar dan harmoni tinggi tipis. |
+
+- Tanpa batas waktu, seluruh lagu diproses. `--start` dan `--duration` memilih detik sumber sebelum perubahan kecepatan. Sisakan minimal 400 ms setelah perubahan kecepatan. Ekor pantulan dibatasi pada durasi hasil perubahan kecepatan.
+- `--intensity 0` mempertahankan kecepatan asli tanpa pewarnaan. Nilai di atas nol memakai kecepatan preset untuk kedua jalur agar tetap sinkron. Jalur bersih dan efek disetarakan sebelum dicampur. Nilai awal 1.
+- `--loop-sec` menentukan panjang akhir dalam detik, minimal 0,4. Potongan yang lebih pendek dipangkas. Pengulangan menggunakan crossfade sinus hingga 3 detik. Pilih bagian tanpa jeda panjang di tepi untuk loop yang rata.
+- IR stereo sintetis memakai seed tetap. Kanal tengah melonggarkan area 390 Hz dan 1.760 Hz untuk narasi. Opsi `--ir` dan `--speaker-ir` hanya tersedia untuk FX suara yang sesuai.
+- Keluaran MP3 stereo 48 kHz 192 kb/s. Target awal −18 LUFS, batas −2 dBTP. `--target-lufs` menerima −60 sampai −5. Renderer mengukur ulang MP3 setelah dekode dan menolak hasil yang gagal mencapai target. Gunakan nama file baru dan versi FFmpeg yang sama untuk render berulang.

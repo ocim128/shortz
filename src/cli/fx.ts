@@ -2,6 +2,12 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { resolveFfmpegBinariesCached } from '../core/ffmpeg/resolve-bin'
+import {
+  isNasheedPreset,
+  nasheedPresets,
+  nasheedTones,
+  renderNasheedFx
+} from '../core/tts/nasheed-fx'
 import { readImpulse } from '../core/tts/impulse-response'
 import {
   fxPresets,
@@ -15,6 +21,7 @@ import {
 const usage = `Usage:
   shortz fx <input.mp3|wav> --preset <name> --out <output.mp3>
   shortz fx <input.mp3|wav> --audition-all [--out tmp/fx-audition-worldize-v2]
+  Nasheed only: --target-lufs=-18 --loop-sec <seconds>
   --ir <room.wav>         Replace room reflections on presets with a room
   --speaker-ir <cab.wav>  Replace radio, PA or intercom speaker response
   Optional --start <seconds> --duration <seconds> (default full file, 20s for auditions)
@@ -22,12 +29,19 @@ const usage = `Usage:
   Local stereo 48 kHz MP3. Existing files are never replaced.
   Audition renders the first six presets.
 ${fxPresets.map((p) => p + '  ' + tones[p].description).join('\n')}
+${nasheedPresets.map((p) => p + '  ' + nasheedTones[p].description).join('\n')}
 `
 
 export async function runFxCommand(args: string[]): Promise<number> {
   try {
     const { values, positionals } = parseArgs({
-      args,
+      args: args.flatMap((arg, i) =>
+        arg === '--target-lufs' && /^-\d/.test(args[i + 1] ?? '')
+          ? ['--target-lufs=' + args[i + 1]]
+          : args[i - 1] === '--target-lufs' && /^-\d/.test(arg)
+            ? []
+            : [arg]
+      ),
       allowPositionals: true,
       options: {
         preset: { type: 'string' },
@@ -35,6 +49,8 @@ export async function runFxCommand(args: string[]): Promise<number> {
         'audition-all': { type: 'boolean' },
         start: { type: 'string' },
         duration: { type: 'string' },
+        'target-lufs': { type: 'string' },
+        'loop-sec': { type: 'string' },
         intensity: { type: 'string' },
         ir: { type: 'string' },
         'speaker-ir': { type: 'string' },
@@ -67,7 +83,10 @@ export async function runFxCommand(args: string[]): Promise<number> {
     const intensity = validateIntensity(
       values.intensity?.trim() === '' ? NaN : Number(values.intensity ?? 1)
     )
-    const presets = all ? worldPresets : [parseFxPreset(values.preset!)]
+    const music = values.preset && isNasheedPreset(values.preset) ? values.preset : undefined
+    if (!music && (values['loop-sec'] !== undefined || values['target-lufs'] !== undefined))
+      throw new Error('--loop-sec and --target-lufs require a nasheed preset')
+    const presets = music ? [] : all ? worldPresets : [parseFxPreset(values.preset!)]
     if (!all && !values.out?.match(/\.mp3$/i)) throw new Error('--out must be an MP3 path')
     const roomIr = values.ir === undefined ? undefined : await readImpulse(values.ir, '--ir')
     const speakerIr =
@@ -87,27 +106,44 @@ export async function runFxCommand(args: string[]): Promise<number> {
     const index = path.join(dir, 'audition-index.txt')
     await fs.access(source)
     await fs.mkdir(dir, { recursive: true })
-    for (const file of [...outputs.map((o) => o.file), ...(all ? [index] : [])]) {
+    for (const file of [
+      ...(music ? [dest] : outputs.map((o) => o.file)),
+      ...(all ? [index] : [])
+    ]) {
       const exists = await fs.lstat(file).catch((e: NodeJS.ErrnoException) => {
         if (e.code !== 'ENOENT') throw e
       })
       if (exists) throw new Error('Output already exists: ' + file)
     }
     const { ffmpegPath } = await resolveFfmpegBinariesCached()
-    const results = await renderVoiceFx({
-      ffmpegPath,
-      source: path.resolve(source),
-      outputs,
-      stereo: true,
-      roomIr,
-      speakerIr,
-      intensity,
-      start,
-      duration
-    })
+    const results = music
+      ? [
+          await renderNasheedFx({
+            ffmpegPath,
+            source: path.resolve(source),
+            output: dest,
+            preset: music,
+            intensity,
+            start,
+            duration,
+            loopSec: values['loop-sec'] === undefined ? undefined : Number(values['loop-sec']),
+            targetLufs: Number(values['target-lufs'] ?? -18)
+          })
+        ]
+      : await renderVoiceFx({
+          ffmpegPath,
+          source: path.resolve(source),
+          outputs,
+          stereo: true,
+          roomIr,
+          speakerIr,
+          intensity,
+          start,
+          duration
+        })
     const lines = results.map(
       ({ preset, integratedLufs, truePeakDbtp }) =>
-        `${all ? preset + '.mp3' : path.basename(dest)}  ${integratedLufs.toFixed(1)} LUFS  ${truePeakDbtp.toFixed(1)} dBTP  ${tones[preset].description}`
+        `${all ? preset + '.mp3' : path.basename(dest)}  ${integratedLufs.toFixed(1)} LUFS  ${truePeakDbtp.toFixed(1)} dBTP  ${isNasheedPreset(preset) ? nasheedTones[preset].description : tones[preset].description}`
     )
     if (all) await fs.writeFile(index, lines.join('\n') + '\n', { flag: 'wx' })
     console.log(dest + '\n' + lines.join('\n'))
